@@ -433,6 +433,7 @@
   let facebookSDKReady = false;
   let authorizationCode = null;
   let signupDetails = null;
+  let signupCustomerDetails = null;
   let signupSubmitted = false;
 
   const statusBox = document.getElementById("connectionStatus");
@@ -490,7 +491,7 @@
 
   // Exchange the authorization code securely through our backend
   async function completeSignup() {
-    if (!authorizationCode || !signupDetails || signupSubmitted) return;
+    if (!authorizationCode || !signupDetails || !signupCustomerDetails || signupSubmitted) return;
 
     const { waba_id, phone_number_id } = signupDetails;
 
@@ -512,7 +513,11 @@
           body: JSON.stringify({
             code: authorizationCode,
             waba_id: waba_id,
-            phone_number_id: phone_number_id
+            phone_number_id: phone_number_id,
+            business_name: signupCustomerDetails.business_name,
+            owner_name: signupCustomerDetails.owner_name,
+            email: signupCustomerDetails.email,
+            phone_number: signupCustomerDetails.phone_number
           })
         }
       );
@@ -533,10 +538,43 @@
   // Launch Meta Embedded Signup
   if (connectButton) {
     connectButton.addEventListener("click", function () {
+      const businessName = document.getElementById("businessName");
+      const ownerName = document.getElementById("ownerName");
+      const businessEmail = document.getElementById("businessEmail");
+      const businessPhone = document.getElementById("businessPhone");
+
+      const requiredFields = [
+        businessName,
+        ownerName,
+        businessEmail,
+        businessPhone
+      ];
+
+      for (const field of requiredFields) {
+        if (!field || !field.value.trim()) {
+          showStatus("Please complete all four business details before continuing.");
+          if (field) field.focus();
+          return;
+        }
+      }
+
+      if (!businessEmail.checkValidity()) {
+        showStatus("Please enter a valid business email address.");
+        businessEmail.focus();
+        return;
+      }
+
       if (!facebookSDKReady) {
         showStatus("Please wait. Facebook is still loading.");
         return;
       }
+
+      signupCustomerDetails = {
+        business_name: businessName.value.trim(),
+        owner_name: ownerName.value.trim(),
+        email: businessEmail.value.trim(),
+        phone_number: businessPhone.value.trim()
+      };
 
       authorizationCode = null;
       signupDetails = null;
