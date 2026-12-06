@@ -395,5 +395,147 @@
 
   <p id="connectionStatus" role="status" aria-live="polite"></p>
 </section>
+
+  
+<!-- InnerSpace WhatsApp Embedded Signup -->
+<script>
+  const META_APP_ID = "2400031210502491";
+  const META_CONFIG_ID = "1106424045701237";
+  const WHATSAPP_BACKEND =
+    "https://innerspace-whatsapp-backend.innerspace-mumbai.workers.dev";
+
+  let facebookSDKReady = false;
+  let authorizationCode = null;
+  let signupDetails = null;
+  let signupSubmitted = false;
+
+  const statusBox = document.getElementById("connectionStatus");
+  const connectButton = document.getElementById("connectWhatsAppBtn");
+
+  function showStatus(message) {
+    if (statusBox) statusBox.textContent = message;
+  }
+
+  window.fbAsyncInit = function () {
+    FB.init({
+      appId: META_APP_ID,
+      autoLogAppEvents: true,
+      xfbml: false,
+      version: "v23.0"
+    });
+
+    facebookSDKReady = true;
+  };
+
+  // Load Facebook JavaScript SDK
+  (function (d, s, id) {
+    if (d.getElementById(id)) return;
+
+    const js = d.createElement(s);
+    js.id = id;
+    js.src = "https://connect.facebook.net/en_US/sdk.js";
+
+    const firstScript = d.getElementsByTagName(s)[0];
+    firstScript.parentNode.insertBefore(js, firstScript);
+  })(document, "script", "facebook-jssdk");
+
+  // Receive WhatsApp account details from Meta
+  window.addEventListener("message", function (event) {
+    if (!event.origin.endsWith("facebook.com")) return;
+
+    try {
+      const message = JSON.parse(event.data);
+
+      if (message.type !== "WA_EMBEDDED_SIGNUP") return;
+
+      if (message.event === "FINISH") {
+        signupDetails = message.data;
+        showStatus("Signup completed. Securing your connection...");
+        completeSignup();
+      } else if (message.event === "CANCEL") {
+        showStatus("Signup was cancelled. You can try again.");
+      } else if (message.event === "ERROR") {
+        showStatus("Meta reported an error. Please try again.");
+      }
+    } catch (error) {
+      // Ignore unrelated messages
+    }
+  });
+
+  // Exchange the authorization code securely through our backend
+  async function completeSignup() {
+    if (!authorizationCode || !signupDetails || signupSubmitted) return;
+
+    const { waba_id, phone_number_id } = signupDetails;
+
+    if (!waba_id || !phone_number_id) {
+      showStatus("WhatsApp account details were not received. Please try again.");
+      return;
+    }
+
+    signupSubmitted = true;
+
+    try {
+      const response = await fetch(
+        WHATSAPP_BACKEND + "/exchange-code",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            code: authorizationCode,
+            waba_id: waba_id,
+            phone_number_id: phone_number_id
+          })
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || "Connection could not be completed.");
+      }
+
+      showStatus("WhatsApp connection saved successfully.");
+    } catch (error) {
+      signupSubmitted = false;
+      showStatus(error.message || "Connection failed. Please try again.");
+    }
+  }
+
+  // Launch Meta Embedded Signup
+  if (connectButton) {
+    connectButton.addEventListener("click", function () {
+      if (!facebookSDKReady) {
+        showStatus("Please wait. Facebook is still loading.");
+        return;
+      }
+
+      authorizationCode = null;
+      signupDetails = null;
+      signupSubmitted = false;
+
+      showStatus("Opening Meta WhatsApp signup...");
+
+      FB.login(function (response) {
+        if (response.authResponse && response.authResponse.code) {
+          authorizationCode = response.authResponse.code;
+          showStatus("Authorisation received. Completing connection...");
+          completeSignup();
+        } else {
+          showStatus("Signup was not authorised. You can try again.");
+        }
+      }, {
+        config_id: META_CONFIG_ID,
+        response_type: "code",
+        override_default_response_type: true,
+        extras: {}
+      });
+    });
+  }
+</script>
+<!-- End InnerSpace WhatsApp Embedded Signup -->
+
 </body>
 </html>
