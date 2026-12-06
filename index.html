@@ -377,24 +377,50 @@
     </p>
     <p>© 2026 InnerSpace. All rights reserved.</p>
   </footer>
+
 <section id="connect-whatsapp" class="light" style="text-align:center;">
   <h2 class="section-title">Connect Your WhatsApp Business</h2>
   <p class="intro">
-    Connect your WhatsApp Business Account securely to get started
-    with InnerSpace automation services.
+    Enter your business details below to securely connect your
+    WhatsApp Business Account with InnerSpace.
   </p>
 
-  <button
-    id="connectWhatsAppBtn"
-    class="button"
-    type="button"
-    style="background:#176b87;color:white;border:0;cursor:pointer;"
-  >
-    Connect WhatsApp
-  </button>
+  <div style="max-width:480px;margin:0 auto;text-align:left;">
+    <label for="businessName">Business Name</label>
+    <input id="businessName" type="text" required
+      placeholder="Enter your business name"
+      style="width:100%;padding:12px;margin:6px 0 15px;border:1px solid #ccc;border-radius:6px;">
+
+    <label for="ownerName">Contact Person</label>
+    <input id="ownerName" type="text" required
+      placeholder="Your name"
+      style="width:100%;padding:12px;margin:6px 0 15px;border:1px solid #ccc;border-radius:6px;">
+
+    <label for="businessEmail">Business Email</label>
+    <input id="businessEmail" type="email" required
+      placeholder="you@example.com"
+      style="width:100%;padding:12px;margin:6px 0 15px;border:1px solid #ccc;border-radius:6px;">
+
+    <label for="businessPhone">Contact Phone Number</label>
+    <input id="businessPhone" type="tel" required
+      placeholder="Enter phone number with country code"
+      style="width:100%;padding:12px;margin:6px 0 20px;border:1px solid #ccc;border-radius:6px;">
+
+    <div style="text-align:center;">
+      <button
+        id="connectWhatsAppBtn"
+        class="button"
+        type="button"
+        style="background:#176b87;color:white;border:0;cursor:pointer;"
+      >
+        Connect WhatsApp
+      </button>
+    </div>
+  </div>
 
   <p id="connectionStatus" role="status" aria-live="polite"></p>
 </section>
+
 
   
 <!-- InnerSpace WhatsApp Embedded Signup -->
