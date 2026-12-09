@@ -1,4 +1,11 @@
 <!DOCTYPE html>
+<!--
+  InnerSpace WhatsApp Automation Website
+  Version: 2026.12.09
+  Update: Switched WHATSAPP_BACKEND to the Cloudflare Worker workers.dev URL.
+  Purpose: Simplify backend connectivity; retain the existing website and form functionality.
+-->
+
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -427,7 +434,7 @@
   const META_APP_ID = "2400031210502491";
   const META_CONFIG_ID = "1106424045701237";
   const WHATSAPP_BACKEND =
-    "https://api.suncontrolsystems.in";
+    "https://innerspace-whatsapp-backend.innerspace-mumbai.workers.dev";
 
   let facebookSDKReady = false;
   let authorizationCode = null;
