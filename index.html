@@ -432,7 +432,7 @@
 <!-- InnerSpace WhatsApp Embedded Signup -->
 <script>
   const META_APP_ID = "2400031210502491";
-  const META_CONFIG_ID = "1106424045701237";
+  const META_CONFIG_ID = "1616325650511689";
   const WHATSAPP_BACKEND =
     "https://innerspace-whatsapp-backend.innerspace-mumbai.workers.dev";
 
@@ -600,7 +600,8 @@
         config_id: META_CONFIG_ID,
         response_type: "code",
         override_default_response_type: true,
-        extras: {}
+        extras: {featureType: "whatsapp_business_app_onboarding",
+  sessionInfoVersion: "3"}
       });
     });
   }
