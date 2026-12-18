@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <!--
   InnerSpace WhatsApp Automation Website
-  Version: 2026.12.09
-  Update: Switched WHATSAPP_BACKEND to the Cloudflare Worker workers.dev URL.
-  Purpose: Simplify backend connectivity; retain the existing website and form functionality.
+  Version: 2026.12.18
+  Update: Support both standard Embedded Signup completion and WhatsApp Business App Coexistence completion events.
+  Purpose: Preserve the existing website flow while passing Coexistence WABA details safely to Worker v2.4.
 -->
 
 <html lang="en">
@@ -481,8 +481,11 @@
 
       if (message.type !== "WA_EMBEDDED_SIGNUP") return;
 
-      if (message.event === "FINISH") {
-        signupDetails = message.data;
+      if (
+        message.event === "FINISH" ||
+        message.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING"
+      ) {
+        signupDetails = message.data || {};
         showStatus("Signup completed. Securing your connection...");
         completeSignup();
       } else if (message.event === "CANCEL") {
@@ -501,8 +504,10 @@
 
     const { waba_id, phone_number_id } = signupDetails;
 
-    if (!waba_id || !phone_number_id) {
-      showStatus("WhatsApp account details were not received. Please try again.");
+    // Coexistence Session Info v3 may provide the WABA ID without a phone number ID.
+    // Worker v2.4 performs a read-only Meta lookup when phone_number_id is absent.
+    if (!waba_id) {
+      showStatus("The WhatsApp Business Account ID was not received. Please try again.");
       return;
     }
 
@@ -519,7 +524,7 @@
           body: JSON.stringify({
             code: authorizationCode,
             waba_id: waba_id,
-            phone_number_id: phone_number_id,
+            phone_number_id: phone_number_id || null,
             business_name: signupCustomerDetails.business_name,
             owner_name: signupCustomerDetails.owner_name,
             email: signupCustomerDetails.email,
