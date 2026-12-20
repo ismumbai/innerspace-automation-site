@@ -474,7 +474,11 @@
 
   // Receive WhatsApp account details from Meta
   window.addEventListener("message", function (event) {
-    if (!["https://www.facebook.com", "https://web.facebook.com"].includes(event.origin)) return;
+    const originUrl = new URL(event.origin);
+    if (
+      originUrl.protocol !== "https:" ||
+      !(originUrl.hostname === "facebook.com" || originUrl.hostname.endsWith(".facebook.com"))
+    ) return;
 
     try {
       const message = JSON.parse(event.data);
