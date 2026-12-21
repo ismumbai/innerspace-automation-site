@@ -474,13 +474,14 @@
 
   // Receive WhatsApp account details from Meta
   window.addEventListener("message", function (event) {
-    const originUrl = new URL(event.origin);
-    if (
-      originUrl.protocol !== "https:" ||
-      !(originUrl.hostname === "facebook.com" || originUrl.hostname.endsWith(".facebook.com"))
-    ) return;
-
     try {
+      // Ignore messages unless they come from a secure Facebook origin.
+      const originUrl = new URL(event.origin);
+      if (
+        originUrl.protocol !== "https:" ||
+        !(originUrl.hostname === "facebook.com" || originUrl.hostname.endsWith(".facebook.com"))
+      ) return;
+
       const message = JSON.parse(event.data);
 
       if (message.type !== "WA_EMBEDDED_SIGNUP") return;
