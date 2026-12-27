@@ -490,7 +490,7 @@
         message.event === "FINISH" ||
         message.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING"
       ) {
-        signupDetails = message.data || {};
+        signupDetails = { ...(message.data || {}), event: message.event };
         showStatus("Signup completed. Securing your connection...");
         completeSignup();
       } else if (message.event === "CANCEL") {
@@ -507,20 +507,17 @@
   async function completeSignup() {
     if (!authorizationCode || !signupDetails || !signupCustomerDetails || signupSubmitted) return;
 
-    // Embedded Signup v5 returns messaging_account_ids instead of waba_id.
-    // For a Coexistence signup, Meta marks the session with is_on_biz_app: true.
-    const waba_id = signupDetails.messaging_account_ids?.[0] || signupDetails.waba_id;
-    const phone_number_id = signupDetails.phone_number_id || null;
-    const isCoexistence = signupDetails.is_on_biz_app === true ||
-      (signupDetails.is_on_biz_app === undefined &&
-       (signupDetails.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING"));
+    // Coexistence v4 returns waba_id in the session event. The phone number
+    // ID may be omitted; the staging Worker resolves it using a read-only lookup.
+    const { waba_id, phone_number_id } = signupDetails;
+    const isCoexistence = signupDetails.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING";
 
     if (!waba_id) {
       showStatus("Meta did not return a WhatsApp account ID. No connection was saved.");
       return;
     }
     if (!isCoexistence) {
-      showStatus("Meta did not confirm WhatsApp Business App Coexistence. No connection was saved. Please contact support.");
+      showStatus("Meta did not confirm WhatsApp Business App Coexistence. No connection was saved.");
       return;
     }
 
@@ -619,7 +616,9 @@
         response_type: "code",
         override_default_response_type: true,
         extras: {
-          version: "v5"
+          setup: {},
+          featureType: "whatsapp_business_app_onboarding",
+          sessionInfoVersion: "3"
         }
       });
     });
