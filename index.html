@@ -407,10 +407,12 @@
       placeholder="you@example.com"
       style="width:100%;padding:12px;margin:6px 0 15px;border:1px solid #ccc;border-radius:6px;">
 
-    <label for="businessPhone">Contact Phone Number</label>
+    <label for="businessPhone">Existing WhatsApp Business Number to Connect</label>
     <input id="businessPhone" type="tel" required
-      placeholder="Enter phone number with country code"
-      style="width:100%;padding:12px;margin:6px 0 20px;border:1px solid #ccc;border-radius:6px;">
+      placeholder="Enter the existing WhatsApp Business number with country code"
+      autocomplete="tel"
+      style="width:100%;padding:12px;margin:6px 0 8px;border:1px solid #ccc;border-radius:6px;">
+    <small style="display:block;color:#5b6878;margin:0 0 20px;">Enter the same number that you will select in the Meta signup window. Include the country code (for example, +91 for India). We will verify that Meta returns this exact WhatsApp Business number before saving the connection.</small>
 
     <div style="text-align:center;">
       <button
