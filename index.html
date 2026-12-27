@@ -507,12 +507,20 @@
   async function completeSignup() {
     if (!authorizationCode || !signupDetails || !signupCustomerDetails || signupSubmitted) return;
 
-    const { waba_id, phone_number_id } = signupDetails;
+    // Embedded Signup v5 returns messaging_account_ids instead of waba_id.
+    // For a Coexistence signup, Meta marks the session with is_on_biz_app: true.
+    const waba_id = signupDetails.messaging_account_ids?.[0] || signupDetails.waba_id;
+    const phone_number_id = signupDetails.phone_number_id || null;
+    const isCoexistence = signupDetails.is_on_biz_app === true ||
+      (signupDetails.is_on_biz_app === undefined &&
+       (signupDetails.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING"));
 
-    // Coexistence Session Info v3 may provide the WABA ID without a phone number ID.
-    // Worker v2.4 performs a read-only Meta lookup when phone_number_id is absent.
     if (!waba_id) {
-      showStatus("The WhatsApp Business Account ID was not received. Please try again.");
+      showStatus("Meta did not return a WhatsApp account ID. No connection was saved.");
+      return;
+    }
+    if (!isCoexistence) {
+      showStatus("Meta did not confirm WhatsApp Business App Coexistence. No connection was saved. Please contact support.");
       return;
     }
 
@@ -611,8 +619,7 @@
         response_type: "code",
         override_default_response_type: true,
         extras: {
-          setup: {},
-          featureType: "whatsapp_business_app_onboarding"
+          version: "v5"
         }
       });
     });
