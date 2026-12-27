@@ -484,9 +484,18 @@
         !(originUrl.hostname === "facebook.com" || originUrl.hostname.endsWith(".facebook.com"))
       ) return;
 
-      const message = JSON.parse(event.data);
+      // Meta may deliver event.data as either a JSON string or an object.
+      // Handle both forms; never silently discard a valid object payload.
+      let message;
+      if (typeof event.data === "string") {
+        message = JSON.parse(event.data);
+      } else if (event.data && typeof event.data === "object") {
+        message = event.data;
+      } else {
+        return;
+      }
 
-      if (message.type !== "WA_EMBEDDED_SIGNUP") return;
+      if (!message || message.type !== "WA_EMBEDDED_SIGNUP") return;
 
       if (
         message.event === "FINISH" ||
@@ -501,7 +510,16 @@
         showStatus("Meta reported an error. Please try again.");
       }
     } catch (error) {
-      // Ignore unrelated messages
+      // Only report malformed data from Meta's trusted origin; ignore unrelated messages.
+      try {
+        const originUrl = new URL(event.origin);
+        if (originUrl.protocol === "https:" &&
+            (originUrl.hostname === "facebook.com" || originUrl.hostname.endsWith(".facebook.com"))) {
+          showStatus("Meta sent a callback that could not be read. No connection was saved. Please retry after we review the diagnostic.");
+        }
+      } catch (_) {
+        // Ignore unrelated or invalid origins.
+      }
     }
   });
 
