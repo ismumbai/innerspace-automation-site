@@ -447,6 +447,14 @@
   const statusBox = document.getElementById("connectionStatus");
   const connectButton = document.getElementById("connectWhatsAppBtn");
 
+  // Safe staging diagnostics: never log codes, tokens, phone numbers,
+  // email addresses, WABA IDs or raw Meta payloads.
+  function diagnostic(stage, details = {}) {
+    console.info("[InnerSpace Signup Diagnostic]", {
+      stage, time: new Date().toISOString(), ...details
+    });
+  }
+
   function showStatus(message) {
     if (statusBox) statusBox.textContent = message;
   }
@@ -460,6 +468,7 @@
     });
 
     facebookSDKReady = true;
+    diagnostic("facebook_sdk_ready");
   };
 
   // Load Facebook JavaScript SDK
@@ -496,17 +505,28 @@
       }
 
       if (!message || message.type !== "WA_EMBEDDED_SIGNUP") return;
-
+      const eventData = message.data && typeof message.data === "object" ? message.data : {};
+      diagnostic("meta_signup_message_received", {
+        event: String(message.event || "unknown"),
+        hasWabaId: Boolean(eventData.waba_id),
+        hasPhoneNumberId: Boolean(eventData.phone_number_id),
+        dataIsObject: Boolean(message.data && typeof message.data === "object")
+      });
       if (
         message.event === "FINISH" ||
         message.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING"
       ) {
-        signupDetails = { ...(message.data || {}), event: message.event };
+        signupDetails = { ...eventData, event: message.event };
         showStatus("Signup completed. Securing your connection...");
+        diagnostic("meta_signup_finish_accepted", {
+          coexistenceEvent: message.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING"
+        });
         completeSignup();
       } else if (message.event === "CANCEL") {
+        diagnostic("meta_signup_cancelled");
         showStatus("Signup was cancelled. You can try again.");
       } else if (message.event === "ERROR") {
+        diagnostic("meta_signup_error_event");
         showStatus("Meta reported an error. Please try again.");
       }
     } catch (error) {
@@ -515,6 +535,9 @@
         const originUrl = new URL(event.origin);
         if (originUrl.protocol === "https:" &&
             (originUrl.hostname === "facebook.com" || originUrl.hostname.endsWith(".facebook.com"))) {
+          diagnostic("meta_signup_message_parse_failed", {
+            errorName: error && error.name ? String(error.name) : "UnknownError"
+          });
           showStatus("Meta sent a callback that could not be read. No connection was saved. Please retry after we review the diagnostic.");
         }
       } catch (_) {
@@ -525,6 +548,12 @@
 
   // Exchange the authorization code securely through our backend
   async function completeSignup() {
+    diagnostic("complete_signup_check", {
+      hasAuthorizationCode: Boolean(authorizationCode),
+      hasSignupDetails: Boolean(signupDetails),
+      hasCustomerDetails: Boolean(signupCustomerDetails),
+      alreadySubmitted: signupSubmitted
+    });
     if (!authorizationCode || !signupDetails || !signupCustomerDetails || signupSubmitted) return;
 
     // Coexistence v4 returns waba_id in the session event. The phone number
@@ -533,15 +562,21 @@
     const isCoexistence = signupDetails.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING";
 
     if (!waba_id) {
+      diagnostic("signup_stopped_missing_waba_id");
       showStatus("Meta did not return a WhatsApp account ID. No connection was saved.");
       return;
     }
     if (!isCoexistence) {
+      diagnostic("signup_stopped_not_coexistence");
       showStatus("Meta did not confirm WhatsApp Business App Coexistence. No connection was saved.");
       return;
     }
 
     signupSubmitted = true;
+    diagnostic("worker_exchange_request_start", {
+      hasPhoneNumberId: Boolean(phone_number_id),
+      coexistenceEvent: true
+    });
 
     try {
       const response = await fetch(
@@ -564,15 +599,25 @@
       );
 
       const result = await response.json();
-
+      diagnostic("worker_exchange_response", {
+        httpStatus: response.status,
+        success: Boolean(result && result.success),
+        errorCode: result && result.error_code ? String(result.error_code) : null,
+        hasReference: Boolean(result && result.reference)
+      });
       if (!response.ok || !result.success) {
-        throw new Error(result.error || "Connection could not be completed.");
+        showStatus((result && result.error) || "Connection could not be completed.");
+        signupSubmitted = false;
+        return;
       }
-
+      diagnostic("worker_exchange_completed");
       showStatus("WhatsApp connection saved successfully.");
     } catch (error) {
       signupSubmitted = false;
-      showStatus(error.message || "Connection failed. Please try again.");
+      diagnostic("worker_exchange_network_or_parse_failure", {
+        errorName: error && error.name ? String(error.name) : "UnknownError"
+      });
+      showStatus("The connection request could not be completed. Please contact support with the browser diagnostic.");
     }
   }
 
@@ -622,13 +667,23 @@
       signupSubmitted = false;
 
       showStatus("Opening Meta WhatsApp signup...");
-
+      diagnostic("meta_login_launch", {
+        sdkReady: facebookSDKReady,
+        configIdPresent: Boolean(META_CONFIG_ID),
+        customerDetailsPresent: true
+      });
       FB.login(function (response) {
-        if (response.authResponse && response.authResponse.code) {
+        const hasAuthorizationCode = Boolean(response && response.authResponse && response.authResponse.code);
+        diagnostic("meta_login_callback", {
+          hasAuthorizationCode,
+          status: response && response.status ? String(response.status) : "unknown"
+        });
+        if (hasAuthorizationCode) {
           authorizationCode = response.authResponse.code;
           showStatus("Authorisation received. Completing connection...");
           completeSignup();
         } else {
+          diagnostic("meta_login_no_authorization_code");
           showStatus("Signup was not authorised. You can try again.");
         }
       }, {
