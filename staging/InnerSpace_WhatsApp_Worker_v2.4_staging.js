@@ -494,7 +494,10 @@ export default {
       }
 
       const { response: metaResponse, data: metaData } = metaResult;
-      if (!metaResponse.ok || !metaData.access_token) {
+      if (!metaResponse.ok ||
+          typeof metaData.access_token !== "string" ||
+          metaData.access_token.length < 20 ||
+          metaData.access_token.length > 8192) {
         logMetaError(requestId, stage, metaResponse.status, metaData);
         return respond({
           success: false,
@@ -576,13 +579,15 @@ export default {
         ? new Date(Date.now() + expiresIn * 1000).toISOString()
         : null;
 
-      // 4. Find or create the D1 row BEFORE calling the subscription endpoint.
-      //    This ensures a failed remote subscription still has a recoverable record.
+      // 4. Find or create the connection record before subscription.
+      //    Critical: never overwrite an existing working token/status until
+      //    Meta confirms the replacement WABA subscription.
       stage = "database_pending_save";
       const db = env.INNERSPACE_DB;
       const now = new Date().toISOString();
       let connectionId;
       let existing;
+      let isExistingConnection = false;
 
       try {
         existing = await db.prepare(`
@@ -594,28 +599,9 @@ export default {
         `).bind(wabaId, phoneNumberId).first();
 
         if (existing && existing.id !== undefined && existing.id !== null) {
+          // Preserve existing row exactly until Meta confirms subscription.
           connectionId = existing.id;
-          await db.prepare(`
-            UPDATE whatsapp_connections
-            SET business_name = ?,
-                owner_name = ?,
-                email = ?,
-                phone_number = ?,
-                access_token_encrypted = ?,
-                token_expires_at = ?,
-                connection_status = 'pending',
-                updated_at = ?
-            WHERE id = ?
-          `).bind(
-            String(body.business_name).trim().slice(0, 200),
-            String(body.owner_name).trim().slice(0, 200),
-            String(body.email).trim().slice(0, 200),
-            String(body.phone_number).trim().slice(0, 40),
-            encryptedToken,
-            expiresAt,
-            now,
-            connectionId
-          ).run();
+          isExistingConnection = true;
         } else {
           let inserted;
           try {
@@ -648,8 +634,7 @@ export default {
               throw new Error("D1 did not return the inserted connection ID");
             }
           } catch (insertError) {
-            // Recover only from the expected UNIQUE-index race. Do not hide
-            // unrelated D1 failures such as permissions, outages or SQL errors.
+            // Recover only from the expected UNIQUE-index race.
             if (!isUniqueConstraintError(insertError)) {
               throw insertError;
             }
@@ -665,29 +650,11 @@ export default {
               throw insertError;
             }
 
+            // Another request created the row. Treat it as existing and
+            // preserve its current credentials/status until subscription succeeds.
             connectionId = racedRow.id;
             existing = racedRow;
-            await db.prepare(`
-              UPDATE whatsapp_connections
-              SET business_name = ?,
-                  owner_name = ?,
-                  email = ?,
-                  phone_number = ?,
-                  access_token_encrypted = ?,
-                  token_expires_at = ?,
-                  connection_status = 'pending',
-                  updated_at = ?
-              WHERE id = ?
-            `).bind(
-              String(body.business_name).trim().slice(0, 200),
-              String(body.owner_name).trim().slice(0, 200),
-              String(body.email).trim().slice(0, 200),
-              String(body.phone_number).trim().slice(0, 40),
-              encryptedToken,
-              expiresAt,
-              now,
-              connectionId
-            ).run();
+            isExistingConnection = true;
           }
         }
       } catch (error) {
@@ -702,8 +669,10 @@ export default {
 
       await writeConnectionLog(
         db, connectionId,
-        existing ? "signup_retry_pending" : "signup_pending",
-        "Meta authorization completed; connection saved as pending before WABA subscription",
+        isExistingConnection ? "signup_retry_started" : "signup_pending",
+        isExistingConnection
+          ? "A replacement authorization was received; the existing connection was preserved pending Meta subscription confirmation"
+          : "Meta authorization completed; new connection saved as pending before WABA subscription",
         requestId
       );
 
@@ -718,14 +687,16 @@ export default {
         // have accepted it while the response was lost. Keep the row pending
         // so it is not falsely labelled failed or connected; reconcile before
         // retrying the subscription operation.
-        try {
-          await db.prepare(`
-            UPDATE whatsapp_connections
-            SET connection_status = 'pending', updated_at = ?
-            WHERE id = ?
-          `).bind(new Date().toISOString(), connectionId).run();
-        } catch (dbError) {
-          logDiagnostic(requestId, "preserve_pending_after_ambiguous_subscription", dbError);
+        if (!isExistingConnection) {
+          try {
+            await db.prepare(`
+              UPDATE whatsapp_connections
+              SET connection_status = 'pending', updated_at = ?
+              WHERE id = ?
+            `).bind(new Date().toISOString(), connectionId).run();
+          } catch (dbError) {
+            logDiagnostic(requestId, "preserve_pending_after_ambiguous_subscription", dbError);
+          }
         }
 
         await writeConnectionLog(
@@ -745,14 +716,16 @@ export default {
 
       if (!subscription.success) {
         logMetaError(requestId, stage, subscription.httpStatus, subscription.data);
-        try {
-          await db.prepare(`
-            UPDATE whatsapp_connections
-            SET connection_status = 'failed', updated_at = ?
-            WHERE id = ?
-          `).bind(new Date().toISOString(), connectionId).run();
-        } catch (dbError) {
-          logDiagnostic(requestId, "mark_failed_after_meta_rejection", dbError);
+        if (!isExistingConnection) {
+          try {
+            await db.prepare(`
+              UPDATE whatsapp_connections
+              SET connection_status = 'failed', updated_at = ?
+              WHERE id = ?
+            `).bind(new Date().toISOString(), connectionId).run();
+          } catch (dbError) {
+            logDiagnostic(requestId, "mark_failed_after_meta_rejection", dbError);
+          }
         }
 
         await writeConnectionLog(
@@ -775,9 +748,25 @@ export default {
       try {
         await db.prepare(`
           UPDATE whatsapp_connections
-          SET connection_status = 'connected', updated_at = ?
+          SET business_name = ?,
+              owner_name = ?,
+              email = ?,
+              phone_number = ?,
+              access_token_encrypted = ?,
+              token_expires_at = ?,
+              connection_status = 'connected',
+              updated_at = ?
           WHERE id = ?
-        `).bind(new Date().toISOString(), connectionId).run();
+        `).bind(
+          String(body.business_name).trim().slice(0, 200),
+          String(body.owner_name).trim().slice(0, 200),
+          String(body.email).trim().slice(0, 200),
+          String(body.phone_number).trim().slice(0, 40),
+          encryptedToken,
+          expiresAt,
+          new Date().toISOString(),
+          connectionId
+        ).run();
       } catch (error) {
         logDiagnostic(requestId, stage, error);
         await writeConnectionLog(
