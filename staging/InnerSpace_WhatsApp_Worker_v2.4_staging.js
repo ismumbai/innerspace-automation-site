@@ -37,13 +37,29 @@ as a generic database failure. The index was created separately in D1.
 
 const GRAPH_VERSION = "v23.0";
 const ALLOWED_ORIGIN = "https://innerspace-coexistence-preview.pages.dev";
+const ALLOWED_PREVIEW_ORIGINS = new Set([
+  ALLOWED_ORIGIN,
+  "https://coexistence-staging-backend-wiring-v1.innerspace-coexistence-preview.pages.dev"
+]);
 
-function json(data, status = 200) {
+// Allow only this Pages project: stable domain, named staging branch,
+// and immutable hexadecimal deployment URLs.
+function isAllowedOrigin(origin) {
+  if (!origin) return false;
+  return ALLOWED_PREVIEW_ORIGINS.has(origin) ||
+    /^https:\/\/[a-f0-9]{8,}\.innerspace-coexistence-preview\.pages\.dev$/i.test(origin);
+}
+
+function corsOrigin(origin) {
+  return isAllowedOrigin(origin) ? origin : ALLOWED_ORIGIN;
+}
+
+function json(data, status = 200, origin = null) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
+      "Access-Control-Allow-Origin": corsOrigin(origin),
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
       "Cache-Control": "no-store",
@@ -305,9 +321,10 @@ async function writeConnectionLog(db, connectionId, eventType, message, requestI
 export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin");
+    const respond = (data, status = 200) => json(data, status, origin);
 
-    if (origin && origin !== ALLOWED_ORIGIN) {
-      return json({
+    if (origin && !isAllowedOrigin(origin)) {
+      return respond({
         success: false,
         error: "This website is not authorized to use this service.",
         error_code: "ORIGIN_NOT_ALLOWED"
@@ -318,7 +335,7 @@ export default {
       return new Response(null, {
         status: 204,
         headers: {
-          "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
+          "Access-Control-Allow-Origin": corsOrigin(origin),
           "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
           "Access-Control-Allow-Headers": "Content-Type",
           "Access-Control-Max-Age": "86400",
@@ -333,7 +350,7 @@ export default {
       const requestId = makeRequestId();
       try {
         await env.INNERSPACE_DB.prepare("SELECT 1").run();
-        return json({
+        return respond({
           success: true,
           service: "InnerSpace WhatsApp Backend",
           database: "connected",
@@ -341,7 +358,7 @@ export default {
         });
       } catch (error) {
         logDiagnostic(requestId, "health_database_check", error);
-        return json({
+        return respond({
           success: false,
           error: "The database is temporarily unavailable. Please try again shortly.",
           error_code: "DATABASE_UNAVAILABLE",
@@ -351,7 +368,7 @@ export default {
     }
 
     if (request.method !== "POST" || url.pathname !== "/exchange-code") {
-      return json({
+      return respond({
         success: false,
         error: "The requested service was not found.",
         error_code: "ENDPOINT_NOT_FOUND"
@@ -361,8 +378,8 @@ export default {
     const requestId = makeRequestId();
     let stage = "request_validation";
 
-    if (origin !== ALLOWED_ORIGIN) {
-      return json({
+    if (!isAllowedOrigin(origin)) {
+      return respond({
         success: false,
         error: "Invalid request origin. Please reload the signup page.",
         error_code: "INVALID_REQUEST_ORIGIN",
@@ -373,7 +390,7 @@ export default {
     if (!env.META_APP_ID || !env.META_APP_SECRET ||
         !env.TOKEN_ENCRYPTION_KEY || !env.INNERSPACE_DB) {
       logDiagnostic(requestId, "backend_configuration", new Error("Missing required Worker configuration"));
-      return json({
+      return respond({
         success: false,
         error: "The connection service is not configured correctly. Please contact support.",
         error_code: "BACKEND_CONFIGURATION_ERROR",
@@ -384,7 +401,7 @@ export default {
     try {
       const contentType = (request.headers.get("Content-Type") || "").toLowerCase();
       if (!contentType.includes("application/json")) {
-        return json({
+        return respond({
           success: false,
           error: "Invalid request format. Please reload the signup page and try again.",
           error_code: "INVALID_CONTENT_TYPE",
@@ -394,7 +411,7 @@ export default {
 
       const rawBody = await request.text();
       if (new TextEncoder().encode(rawBody).length > 10000) {
-        return json({
+        return respond({
           success: false,
           error: "The signup request is too large. Please reload and try again.",
           error_code: "REQUEST_TOO_LARGE",
@@ -406,7 +423,7 @@ export default {
       try {
         body = JSON.parse(rawBody);
       } catch {
-        return json({
+        return respond({
           success: false,
           error: "The signup information could not be read. Please try again.",
           error_code: "INVALID_JSON",
@@ -415,7 +432,7 @@ export default {
       }
 
       if (!body || typeof body !== "object" || Array.isArray(body)) {
-        return json({
+        return respond({
           success: false,
           error: "Invalid signup information. Please try again.",
           error_code: "INVALID_REQUEST_BODY",
@@ -425,7 +442,7 @@ export default {
 
       const validationError = validateBusinessDetails(body);
       if (validationError) {
-        return json({
+        return respond({
           success: false,
           error: validationError.error,
           error_code: validationError.code,
@@ -438,7 +455,7 @@ export default {
       let phoneNumberId = String(body.phone_number_id || "");
 
       if (typeof code !== "string" || code.length < 10 || code.length > 4096) {
-        return json({
+        return respond({
           success: false,
           error: "The Meta authorization code is missing or invalid. Please restart WhatsApp signup.",
           error_code: "INVALID_AUTHORIZATION_CODE",
@@ -447,7 +464,7 @@ export default {
       }
 
       if (!/^\d{5,30}$/.test(wabaId) || (phoneNumberId && !/^\d{5,30}$/.test(phoneNumberId))) {
-        return json({
+        return respond({
           success: false,
           error: "Meta did not provide valid WhatsApp account details. Please restart signup.",
           error_code: "INVALID_WHATSAPP_ACCOUNT_DETAILS",
@@ -462,7 +479,7 @@ export default {
         metaResult = await exchangeCode(code, env);
       } catch (error) {
         logDiagnostic(requestId, stage, error);
-        return json({
+        return respond({
           success: false,
           error: "We could not connect to Meta to authorize your WhatsApp account. Please try again shortly.",
           error_code: "META_CONNECTION_FAILED",
@@ -473,7 +490,7 @@ export default {
       const { response: metaResponse, data: metaData } = metaResult;
       if (!metaResponse.ok || !metaData.access_token) {
         logMetaError(requestId, stage, metaResponse.status, metaData);
-        return json({
+        return respond({
           success: false,
           error: authorizationErrorMessage(metaData.error || {}),
           error_code: "META_AUTHORIZATION_FAILED",
@@ -492,7 +509,7 @@ export default {
         resolved = await resolvePhoneNumberId(wabaId, metaData.access_token, phoneNumberId);
       } catch (error) {
         logDiagnostic(requestId, stage, error);
-        return json({
+        return respond({
           success: false,
           error: "Meta authorized the account, but we could not verify its WhatsApp phone number. No connection record was saved and no number was changed. Please try again or contact support with the reference number.",
           error_code: "PHONE_NUMBER_LOOKUP_FAILED",
@@ -515,7 +532,7 @@ export default {
           : resolved.notInWaba ? "PHONE_NUMBER_NOT_IN_WABA"
             : resolved.ambiguous ? "MULTIPLE_PHONE_NUMBERS_FOUND"
               : resolved.empty ? "NO_PHONE_NUMBER_FOUND" : "PHONE_NUMBER_LOOKUP_FAILED";
-        return json({ success: false, error: message, error_code: errorCode, reference: requestId }, 409);
+        return respond({ success: false, error: message, error_code: errorCode, reference: requestId }, 409);
       }
       phoneNumberId = resolved.phoneNumberId;
 
@@ -526,7 +543,7 @@ export default {
         encryptedToken = await encryptToken(metaData.access_token, env.TOKEN_ENCRYPTION_KEY);
       } catch (error) {
         logDiagnostic(requestId, stage, error);
-        return json({
+        return respond({
           success: false,
           error: "Meta authorization succeeded, but secure token storage could not be prepared. Please contact support.",
           error_code: "TOKEN_ENCRYPTION_FAILED",
@@ -655,7 +672,7 @@ export default {
         }
       } catch (error) {
         logDiagnostic(requestId, stage, error);
-        return json({
+        return respond({
           success: false,
           error: "Meta authorization succeeded, but we could not save a pending connection record. No WABA subscription was attempted. Please contact support with the reference number.",
           error_code: "DATABASE_PENDING_SAVE_FAILED",
@@ -697,7 +714,7 @@ export default {
           requestId
         );
 
-        return json({
+        return respond({
           success: false,
           error: "Meta authorization succeeded, but the subscription result could not be confirmed. The connection remains pending for verification. Please contact support with the reference number.",
           error_code: "META_SUBSCRIPTION_OUTCOME_UNKNOWN",
@@ -724,7 +741,7 @@ export default {
           requestId
         );
 
-        return json({
+        return respond({
           success: false,
           error: subscriptionErrorMessage(subscription.data.error || {}),
           error_code: "WABA_SUBSCRIPTION_FAILED",
@@ -748,7 +765,7 @@ export default {
           "Meta subscription succeeded but D1 status update failed; reconciliation required",
           requestId
         );
-        return json({
+        return respond({
           success: false,
           error: "Meta subscribed your WhatsApp account, but the final database update failed. The record needs reconciliation. Please contact support with the reference number.",
           error_code: "DATABASE_FINAL_UPDATE_FAILED",
@@ -763,7 +780,7 @@ export default {
         requestId
       );
 
-      return json({
+      return respond({
         success: true,
         message: "Your WhatsApp Business account has been connected successfully.",
         connection_id: connectionId,
@@ -772,7 +789,7 @@ export default {
 
     } catch (error) {
       logDiagnostic(requestId, stage, error);
-      return json({
+      return respond({
         success: false,
         error: "An unexpected problem occurred while connecting your WhatsApp account. Please try again. If the problem continues, contact support with the reference number.",
         error_code: "CONNECTION_PROCESS_FAILED",
