@@ -130,6 +130,10 @@ async function encryptToken(token, secret) {
   return `v1:${toBase64(iv)}:${toBase64(new Uint8Array(encrypted))}`;
 }
 
+function normalizePhoneNumber(value) {
+  return String(value || "").replace(/\D/g, "");
+}
+
 function validateBusinessDetails(body) {
   const businessName = String(body.business_name || "").trim();
   const ownerName = String(body.owner_name || "").trim();
@@ -536,6 +540,20 @@ export default {
               : resolved.empty ? "NO_PHONE_NUMBER_FOUND" : "PHONE_NUMBER_LOOKUP_FAILED";
         return respond({ success: false, error: message, error_code: errorCode, reference: requestId }, 409);
       }
+      // The form phone number must be the same number Meta returned for
+      // the selected WABA/phone-number ID. Fail closed before any D1 write
+      // or WABA subscription if Meta's number is missing or does not match.
+      const submittedPhone = normalizePhoneNumber(body.phone_number);
+      const metaPhone = normalizePhoneNumber(resolved.displayPhoneNumber);
+      if (!submittedPhone || !metaPhone || submittedPhone !== metaPhone) {
+        return respond({
+          success: false,
+          error: "The phone number entered in the form does not match the WhatsApp number selected in Meta. No connection record was saved and no number was changed. Please contact support before trying again.",
+          error_code: "PHONE_NUMBER_MISMATCH",
+          reference: requestId
+        }, 409);
+      }
+
       phoneNumberId = resolved.phoneNumberId;
 
       // 3. Encrypt using the existing, compatibility-critical format.
