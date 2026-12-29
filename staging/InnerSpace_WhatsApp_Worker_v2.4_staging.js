@@ -40,7 +40,8 @@ const ALLOWED_ORIGIN = "https://innerspace-coexistence-preview.pages.dev";
 const ALLOWED_PREVIEW_ORIGINS = new Set([
   ALLOWED_ORIGIN,
   "https://coexistence-staging-backend-wiring-v1.innerspace-coexistence-preview.pages.dev",
-  "https://coexistence-staging-cors-fix-v1.innerspace-coexistence-preview.pages.dev"
+  "https://coexistence-staging-cors-fix-v1.innerspace-coexistence-preview.pages.dev",
+  "https://coexistence-staging-cors-fix.innerspace-coexistence-preview.pages.dev"
 ]);
 
 // Allow only this Pages project: stable domain, named staging branch,
